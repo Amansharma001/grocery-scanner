@@ -1,5 +1,5 @@
 terraform {
-  required_version = ">= 1.9"
+  required_version = ">= 1.10"
 
   required_providers {
     aws = {
@@ -15,10 +15,19 @@ terraform {
       version = "~> 3.6"
     }
   }
+
+  # The bucket name comes from backend.hcl, which git ignores
+  backend "s3" {
+    key          = "grocery-scanner/terraform.tfstate"
+    region       = "eu-west-2"
+    use_lockfile = true
+    encrypt      = true
+  }
 }
 
 provider "aws" {
-  region = var.region
+  region              = var.region
+  allowed_account_ids = [var.account_id]
 
   default_tags {
     tags = {

@@ -73,8 +73,7 @@ dialog h2{margin:0;font-size:20px}
 <dialog id="setup">
   <form method="dialog" id="setupform">
     <h2>Share with household</h2>
-    <p id="setupmsg">Everyone who enters the same details sees the same list.</p>
-    <input id="apiurl" type="url" aria-label="API address" placeholder="API address (https://...)" autocomplete="off">
+    <p id="setupmsg">Everyone who enters the same key sees the same list.</p>
     <input id="apikey" type="password" aria-label="Household key" placeholder="Household key" autocomplete="off">
     <div class="foot">
       <button type="button" id="cancel">Cancel</button>
@@ -92,7 +91,7 @@ const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } cat
 
 let items = load("items", []);   // [{key, name, brand, qty, done}]
 let known = load("known", {});   // barcode -> {name, brand}
-let link = load("link", null);    // {url, key} once connected to the household
+let link = load("link", null);    // {key} once connected to the household
 let queue = load("queue", []);   // changes not yet sent, so the list works without signal
 let flushing = false;
 let scanner = null, scanning = false, busy = false, last = { code: "", at: 0 }, audio;
@@ -139,7 +138,7 @@ function add(key, name, brand = "") {
 async function api(method, path, body, to = link) {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 10000);
   try {
-    const r = await fetch(to.url + path, {
+    const r = await fetch("/api" + path, {
       method, signal: ctl.signal, body: body && JSON.stringify(body),
       headers: { authorization: "Bearer " + to.key, ...(body && { "content-type": "application/json" }) }
     });
@@ -185,9 +184,9 @@ function showLink() {
 }
 
 $("household").onclick = () => {
-  $("apiurl").value = link ? link.url : ""; $("apikey").value = link ? link.key : "";
+  $("apikey").value = link ? link.key : "";
   $("disconnect").hidden = !link;
-  $("setupmsg").textContent = "Everyone who enters the same details sees the same list.";
+  $("setupmsg").textContent = "Everyone who enters the same key sees the same list.";
   $("setup").showModal();
 };
 $("cancel").onclick = () => $("setup").close();
@@ -197,9 +196,9 @@ $("disconnect").onclick = () => {
 };
 $("setupform").onsubmit = async e => {
   e.preventDefault();
-  const to = { url: $("apiurl").value.trim().replace(/\/+$/, ""), key: $("apikey").value.trim() };
+  const to = { key: $("apikey").value.trim() };
   const msg = t => { $("setupmsg").textContent = t; };
-  if (!/^https:\/\//.test(to.url) || !to.key) { msg("Enter the https:// address and the key."); return; }
+  if (!to.key) { msg("Enter the household key."); return; }
   $("connect").disabled = true; msg("Connecting\u2026");
   try {
     const theirs = new Set((await api("GET", "/list", null, to)).items.map(x => x.key));
@@ -208,7 +207,7 @@ $("setupform").onsubmit = async e => {
     mine.forEach(x => pushAdd(x.key, x.name, x.brand || "", Math.min(x.qty, 99)));
     sync(); showLink(); $("setup").close(); say("Connected to the household list.");
   } catch (e) {
-    msg(e.status === 401 ? "That key isn't right." : "Couldn't connect. Check the address and your signal.");
+    msg(e.status === 401 ? "That key isn't right." : "Couldn't connect. Check your signal and try again.");
   } finally { $("connect").disabled = false; }
 };
 $("email").onclick = async () => {

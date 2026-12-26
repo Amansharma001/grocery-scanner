@@ -135,13 +135,6 @@ resource "aws_lambda_function" "app" {
 resource "aws_apigatewayv2_api" "app" {
   name          = var.name
   protocol_type = "HTTP"
-
-  cors_configuration {
-    allow_origins = [var.page_origin]
-    allow_methods = ["GET", "POST"]
-    allow_headers = ["authorization", "content-type"]
-    max_age       = 3600
-  }
 }
 
 resource "aws_apigatewayv2_integration" "app" {
@@ -152,7 +145,7 @@ resource "aws_apigatewayv2_integration" "app" {
 }
 
 resource "aws_apigatewayv2_route" "app" {
-  for_each = toset(["GET /list", "POST /list", "GET /product/{code}"])
+  for_each = toset(["GET /api/list", "POST /api/list", "GET /api/product/{code}"])
 
   api_id    = aws_apigatewayv2_api.app.id
   route_key = each.value

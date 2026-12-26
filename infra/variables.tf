@@ -8,10 +8,26 @@ variable "email" {
   }
 }
 
-variable "page_origin" {
-  description = "Origin of the web page allowed to call the API (no path, no trailing slash)"
+variable "account_id" {
+  description = "AWS account to deploy to. Terraform stops if your credentials are for another one"
   type        = string
-  default     = "https://amansharma001.github.io"
+
+  validation {
+    condition     = can(regex("^[0-9]{12}$", var.account_id))
+    error_message = "An AWS account ID is 12 digits."
+  }
+}
+
+variable "domain" {
+  description = "Address of the page"
+  type        = string
+  default     = "shopping.amansharma.uk"
+}
+
+variable "zone_name" {
+  description = "Existing Route 53 public hosted zone that contains the domain"
+  type        = string
+  default     = "amansharma.uk"
 }
 
 variable "region" {

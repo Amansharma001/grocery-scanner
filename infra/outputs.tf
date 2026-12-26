@@ -1,6 +1,6 @@
-output "api_url" {
-  description = "Paste into the page under Share with household"
-  value       = aws_apigatewayv2_api.app.api_endpoint
+output "site_url" {
+  description = "Address of the shopping list"
+  value       = "https://${var.domain}"
 }
 
 output "household_key" {

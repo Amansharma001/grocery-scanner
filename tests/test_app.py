@@ -37,7 +37,7 @@ def call(app, route, body=None, key=KEY, **params):
 
 
 def post(app, **body):
-    return call(app, "POST /list", body)
+    return call(app, "POST /api/list", body)
 
 
 def add(app, id, key="5000157024671", name="Beans", **kw):
@@ -45,9 +45,9 @@ def add(app, id, key="5000157024671", name="Beans", **kw):
 
 
 def test_wrong_or_missing_key_is_refused(app):
-    assert call(app, "GET /list", key="nope")[0] == 401
-    assert call(app, "GET /list", key="")[0] == 401
-    assert app.handler({"requestContext": {}, "routeKey": "GET /list"}, None)["statusCode"] == 401
+    assert call(app, "GET /api/list", key="nope")[0] == 401
+    assert call(app, "GET /api/list", key="")[0] == 401
+    assert app.handler({"requestContext": {}, "routeKey": "GET /api/list"}, None)["statusCode"] == 401
 
 
 def test_repeat_scan_raises_quantity(app):
@@ -82,9 +82,9 @@ def test_ticking_or_removing_a_missing_item_does_not_create_it(app):
 
 
 def test_product_names_are_shared(app):
-    assert call(app, "GET /product/{code}", code="5000157024671")[0] == 404
+    assert call(app, "GET /api/product/{code}", code="5000157024671")[0] == 404
     add(app, "1", brand="Heinz")
-    assert call(app, "GET /product/{code}", code="5000157024671") == (200, {"name": "Beans", "brand": "Heinz"})
+    assert call(app, "GET /api/product/{code}", code="5000157024671") == (200, {"name": "Beans", "brand": "Heinz"})
 
 
 @pytest.mark.parametrize("body", [
@@ -93,7 +93,7 @@ def test_product_names_are_shared(app):
     {"action": "add", "id": "1", "key": "a", "name": "b", "qty": True},
     {"action": "add", "id": "1", "key": "a", "name": "x" * 121}])
 def test_bad_input_is_rejected(app, body):
-    assert call(app, "POST /list", body)[0] == 400
+    assert call(app, "POST /api/list", body)[0] == 400
 
 
 def test_weekly_email(app):
@@ -112,5 +112,5 @@ def test_send_on_demand_and_empty_list(app):
 
 
 def test_api_caller_cannot_trigger_the_weekly_job(app):
-    app.handler({"requestContext": {}, "job": "weekly", "routeKey": "GET /list"}, None)
+    app.handler({"requestContext": {}, "job": "weekly", "routeKey": "GET /api/list"}, None)
     assert app.sent == []

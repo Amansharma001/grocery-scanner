@@ -34,11 +34,11 @@ def handler(event, _context):
         return reply(401, {"error": "Wrong household key"})
     try:
         route = event.get("routeKey")
-        if route == "GET /list":
+        if route == "GET /api/list":
             return reply(200, {"items": get_items()})
-        if route == "GET /product/{code}":
+        if route == "GET /api/product/{code}":
             return get_product(event["pathParameters"]["code"])
-        if route == "POST /list":
+        if route == "POST /api/list":
             return change_list(parse_body(event))
         return reply(404, {"error": "Not found"})
     except BadRequest as e:
