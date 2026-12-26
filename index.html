@@ -52,6 +52,10 @@ dialog h2{margin:0;font-size:20px}
     <button id="share">Share list</button>
     <button id="clear">Clear ticked</button>
   </div>
+  <div class="foot">
+    <button id="email" hidden>Email me the list</button>
+    <button id="household">Share with household</button>
+  </div>
 </main>
 
 <dialog id="ask">
@@ -66,6 +70,20 @@ dialog h2{margin:0;font-size:20px}
   </form>
 </dialog>
 
+<dialog id="setup">
+  <form method="dialog" id="setupform">
+    <h2>Share with household</h2>
+    <p id="setupmsg">Everyone who enters the same details sees the same list.</p>
+    <input id="apiurl" type="url" aria-label="API address" placeholder="API address (https://...)" autocomplete="off">
+    <input id="apikey" type="password" aria-label="Household key" placeholder="Household key" autocomplete="off">
+    <div class="foot">
+      <button type="button" id="cancel">Cancel</button>
+      <button type="button" id="disconnect">Disconnect</button>
+      <button class="go" id="connect">Connect</button>
+    </div>
+  </form>
+</dialog>
+
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" integrity="sha384-c9d8RFSL+u3exBOJ4Yp3HUJXS4znl9f+z66d1y54ig+ea249SpqR+w1wyvXz/lk+" crossorigin="anonymous"></script>
 <script>
 const $ = id => document.getElementById(id);
@@ -74,6 +92,9 @@ const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } cat
 
 let items = load("items", []);   // [{key, name, brand, qty, done}]
 let known = load("known", {});   // barcode -> {name, brand}
+let link = load("link", null);    // {url, key} once connected to the household
+let queue = load("queue", []);   // changes not yet sent, so the list works without signal
+let flushing = false;
 let scanner = null, scanning = false, busy = false, last = { code: "", at: 0 }, audio;
 
 function say(msg, bad) { $("status").textContent = msg; $("status").className = bad ? "bad" : ""; }
@@ -92,11 +113,11 @@ function render() {
     const box = document.createElement("input"), span = document.createElement("span"), del = document.createElement("button");
     li.className = it.done ? "done" : "";
     box.type = "checkbox"; box.checked = it.done;
-    box.onchange = () => { it.done = box.checked; update(); };
+    box.onchange = () => { it.done = box.checked; update(); push({ action: "tick", key: it.key, done: it.done }); };
     span.textContent = it.name + (it.qty > 1 ? " \u00d7 " + it.qty : "");
     if (it.brand) { const s = document.createElement("small"); s.textContent = it.brand; span.append(s); }
     del.textContent = "\u2715"; del.setAttribute("aria-label", "Remove " + it.name);
-    del.onclick = () => { items = items.filter(x => x !== it); update(); };
+    del.onclick = () => { items = items.filter(x => x !== it); update(); push({ action: "remove", key: it.key }); };
     label.append(box, span); li.append(label, del);
     return li;
   }));
@@ -110,7 +131,94 @@ function add(key, name, brand = "") {
   else items.unshift({ key, name, brand, qty: 1, done: false });
   update();
   say("Added " + name);
+  pushAdd(key, name, brand, 1);
 }
+
+// ---------- Household sharing ----------
+
+async function api(method, path, body, to = link) {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 10000);
+  try {
+    const r = await fetch(to.url + path, {
+      method, signal: ctl.signal, body: body && JSON.stringify(body),
+      headers: { authorization: "Bearer " + to.key, ...(body && { "content-type": "application/json" }) }
+    });
+    if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status });
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+
+function push(op) {
+  if (!link) return;
+  queue.push(op); save("queue", queue); sync();
+}
+function pushAdd(key, name, brand, qty) {
+  push({ action: "add", id: crypto.randomUUID(), key, name: name.slice(0, 120), brand: brand.slice(0, 80), qty });
+}
+
+async function sync() {
+  if (!link || flushing) return false;
+  flushing = true;
+  try {
+    let latest;
+    do {
+      latest = null;
+      while (queue.length) {
+        try { latest = await api("POST", "/list", queue[0]); }
+        catch (e) { if (e.status !== 400) throw e; }   // refused for good: drop it. Anything else: retry later
+        queue.shift(); save("queue", queue);
+      }
+      latest = latest || await api("GET", "/list");
+    } while (queue.length);
+    if (JSON.stringify(latest.items) !== JSON.stringify(items)) { items = latest.items; update(); }
+    return true;
+  } catch (e) {
+    if (e.status === 401) say("The household key no longer works. Reconnect to share.", true);
+    else if (queue.length) say("No connection. Changes will sync later.");
+    return false;
+  } finally { flushing = false; }
+}
+
+function showLink() {
+  $("email").hidden = !link;
+  $("household").textContent = link ? "Household: connected" : "Share with household";
+}
+
+$("household").onclick = () => {
+  $("apiurl").value = link ? link.url : ""; $("apikey").value = link ? link.key : "";
+  $("disconnect").hidden = !link;
+  $("setupmsg").textContent = "Everyone who enters the same details sees the same list.";
+  $("setup").showModal();
+};
+$("cancel").onclick = () => $("setup").close();
+$("disconnect").onclick = () => {
+  link = null; queue = []; save("link", link); save("queue", queue);
+  $("setup").close(); showLink(); say("Disconnected. This phone keeps its own copy.");
+};
+$("setupform").onsubmit = async e => {
+  e.preventDefault();
+  const to = { url: $("apiurl").value.trim().replace(/\/+$/, ""), key: $("apikey").value.trim() };
+  const msg = t => { $("setupmsg").textContent = t; };
+  if (!/^https:\/\//.test(to.url) || !to.key) { msg("Enter the https:// address and the key."); return; }
+  $("connect").disabled = true; msg("Connecting\u2026");
+  try {
+    const theirs = new Set((await api("GET", "/list", null, to)).items.map(x => x.key));
+    const mine = link ? [] : items.filter(x => !x.done && !theirs.has(x.key));
+    link = to; save("link", link);
+    mine.forEach(x => pushAdd(x.key, x.name, x.brand || "", Math.min(x.qty, 99)));
+    sync(); showLink(); $("setup").close(); say("Connected to the household list.");
+  } catch (e) {
+    msg(e.status === 401 ? "That key isn't right." : "Couldn't connect. Check the address and your signal.");
+  } finally { $("connect").disabled = false; }
+};
+$("email").onclick = async () => {
+  $("email").disabled = true;
+  try {
+    if (queue.length && !await sync()) throw new Error("not synced");
+    await api("POST", "/list", { action: "send" }); say("List emailed.");
+  } catch { say("Couldn't send the email. Try again shortly.", true); }
+  finally { $("email").disabled = false; }
+};
 
 function askName(code) {
   return new Promise(done => {
@@ -123,6 +231,7 @@ function askName(code) {
 $("skip").onclick = () => $("ask").close("");
 
 async function lookup(code) {
+  if (link) { try { return await api("GET", "/product/" + code); } catch {} }   // names someone at home already typed
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 10000);
   try {
     const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,brands`, { signal: ctl.signal });
@@ -187,7 +296,9 @@ $("scan").onclick = async () => {
   } finally { $("scan").disabled = false; }
 };
 
-document.addEventListener("visibilitychange", () => { if (document.hidden && scanning) stop(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden && scanning) stop(); if (!document.hidden) sync(); });
+window.addEventListener("online", sync);
+setInterval(() => { if (!document.hidden) sync(); }, 15000);
 
 $("manual").onsubmit = e => {
   e.preventDefault();
@@ -195,7 +306,7 @@ $("manual").onsubmit = e => {
   $("text").value = "";
   if (/^\d{8,14}$/.test(v)) handle(v); else add("t:" + v.toLowerCase(), v);
 };
-$("clear").onclick = () => { items = items.filter(x => !x.done); update(); };
+$("clear").onclick = () => { items = items.filter(x => !x.done); update(); push({ action: "clear" }); };
 $("share").onclick = async () => {
   const text = items.filter(x => !x.done).map(x => "- " + x.name + (x.qty > 1 ? " x" + x.qty : "")).join("\n");
   if (!text) { say("Nothing left to buy."); return; }
@@ -204,7 +315,7 @@ $("share").onclick = async () => {
     else { await navigator.clipboard.writeText(text); say("List copied."); }
   } catch (e) { if (e.name !== "AbortError") say("Couldn't share the list.", true); }
 };
-render();
+render(); showLink(); sync();
 </script>
 </body>
 </html>

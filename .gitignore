@@ -1,0 +1,9 @@
+# Terraform state holds the household key, so it must never be committed
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+.terraform/
+infra/build/
+__pycache__/
+.pytest_cache/
